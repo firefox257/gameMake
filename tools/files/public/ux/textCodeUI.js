@@ -1,6 +1,5 @@
 // ./ux/textCodeUI.js
 
-
 // --- Constants ---
 export const TAB_SPACES = 4;
 export const LINE_HEIGHT_EM = 1.5; // Consistent line height for alignment
@@ -275,6 +274,43 @@ export function injectStyles() {
             outline: none;
             font-size: 14px;
         }
+        
+        /* Styles for the Clipboard Dropdown Menu */
+        .code-editor-clipboard-menu {
+            position: absolute;
+            background-color: #fff;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            z-index: 15;
+            display: none;
+            flex-direction: column;
+            min-width: 180px;
+            padding: 4px 0;
+        }
+
+        .code-editor-clipboard-menu button {
+            background: none;
+            border: none;
+            padding: 8px 12px;
+            text-align: left;
+            cursor: pointer;
+            font-size: 14px;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .code-editor-clipboard-menu button:hover {
+            background-color: #f0f0f0;
+        }
+
+        .code-editor-clipboard-menu button:active {
+            background-color: #e0e0e0;
+        }
     `;
     document.head.appendChild(style);
     stylesInjected = true;
@@ -467,6 +503,42 @@ export function scrollCaretIntoView(editableDiv) {
 }
 
 /**
+ * Copies text to the clipboard
+ * @param {string} text - The text to copy
+ */
+export function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).catch(err => {
+        console.error('Failed to copy to clipboard:', err);
+        // Fallback method
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-999999px';
+        document.body.appendChild(textArea);
+        textArea.select();
+        try {
+            document.execCommand('copy');
+        } catch (e) {
+            console.error('Fallback copy failed:', e);
+        }
+        document.body.removeChild(textArea);
+    });
+}
+
+/**
+ * Gets text from the clipboard
+ * @returns {Promise<string>} The clipboard text
+ */
+export async function getFromClipboard() {
+    try {
+        return await navigator.clipboard.readText();
+    } catch (err) {
+        console.error('Failed to read from clipboard:', err);
+        return '';
+    }
+}
+
+/**
  * The HTML template for the code editor's DOM structure.
  */
 export const editorHtml = `
@@ -482,6 +554,7 @@ export const editorHtml = `
                 <td><button class="redo-btn" title="Redo" disabled>↪️</button></td>
                 <td><button class="select-all-btn" title="Select All">🅰️</button></td>
                 <td><button class="select-bracket-btn" title="Select Bracket Content">🔗</button></td>
+                <td><button class="clipboard-btn" title="Clipboard">📋</button></td>
                 <td><button class="goto-btn" title="Go to Line">#️⃣</button></td>
                 <td><button class="find-btn" title="Find Text (Ctrl+F)">&#x1F50D;</button></td>
                 <td><button class="pages-btn" title="Pages">📄</button></td>
@@ -518,5 +591,12 @@ export const editorHtml = `
             <button class="goto-ok">Go</button>
             <button class="cancel">Cancel</button>
         </div>
+    </div>
+    <div class="code-editor-clipboard-menu">
+        <button class="clipboard-cut" title="Cut">✂️ Cut</button>
+        <button class="clipboard-copy" title="Copy">📋 Copy</button>
+        <button class="clipboard-paste" title="Paste">📎 Paste</button>
+        <button class="clipboard-copy-all" title="Copy All Text">📋 Copy All</button>
+        <button class="clipboard-replace-all" title="Replace All with Clipboard">🔄 Replace All</button>
     </div>
 `;

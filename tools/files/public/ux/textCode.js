@@ -1,5 +1,4 @@
 // ./ux/textCode.js
-
 import {
     TAB_SPACES,
     HISTORY_DEBOUNCE_TIME,
@@ -7,21 +6,23 @@ import {
     getCaretPosition,
     setCaretPosition,
     scrollCaretIntoView,
-    editorHtml
+    editorHtml,
+    copyToClipboard,
+    getFromClipboard
 } from './textCodeUI.js';
 
 // --- Module-level Variables ---
 let lastTypedChar = ''; // Tracks the last typed character for smart indentation
 let secLastTypedChar = ''; // Tracks the second last typed character for smart indentation. thisnisnfor }, senarios.
-// --- Core Editor Setup Function ---
 
+// --- Core Editor Setup Function ---
 /**
  * Sets up a code editor instance, handling DOM creation, event listeners,
  * and property emulation.
  * @param {string|Array<Object>} initialContent - The initial text content or an array of page objects.
  * @param {HTMLElement|null} originalElement - The original <textcode> element if converting, otherwise null.
  * @returns {HTMLElement} The outermost DOM element representing the code editor.
-*/
+ */
 function setupCodeEditorInstance(initialContent, originalElement = null) {
     injectStyles(); // Ensure styles are present
 
@@ -78,6 +79,13 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     const redoButton = editorContainerWrapper.querySelector('.redo-btn');
     const selectAllButton = editorContainerWrapper.querySelector('.select-all-btn');
     const selectBracketButton = editorContainerWrapper.querySelector('.select-bracket-btn'); // <--- NEW REFERENCE
+    const clipboardButton = editorContainerWrapper.querySelector('.clipboard-btn');
+    const clipboardMenu = editorContainerWrapper.querySelector('.code-editor-clipboard-menu');
+    const clipboardCutButton = editorContainerWrapper.querySelector('.clipboard-cut');
+    const clipboardCopyButton = editorContainerWrapper.querySelector('.clipboard-copy');
+    const clipboardPasteButton = editorContainerWrapper.querySelector('.clipboard-paste');
+    const clipboardCopyAllButton = editorContainerWrapper.querySelector('.clipboard-copy-all');
+    const clipboardReplaceAllButton = editorContainerWrapper.querySelector('.clipboard-replace-all');
     const goToLineButton = editorContainerWrapper.querySelector('.goto-btn');
     const findButton = editorContainerWrapper.querySelector('.find-btn');
     const pagesButton = editorContainerWrapper.querySelector('.pages-btn');
@@ -93,7 +101,7 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     const findCloseButton = editorContainerWrapper.querySelector('.find-close-btn');
     const findCloseCell = findCloseButton.parentElement;
     const lineNumbersDiv = editorContainerWrapper.querySelector('.code-editor-line-numbers');
-	const contentDivScroller = editorContainerWrapper.querySelector('.code-editor-content-scroller');
+    const contentDivScroller = editorContainerWrapper.querySelector('.code-editor-content-scroller');
     const contentDiv = editorContainerWrapper.querySelector('.code-editor-content');
     const beautifyButton = editorContainerWrapper.querySelector('.beautify-btn');
     const goToLineDialog = editorContainerWrapper.querySelector('.code-editor-goto-dialog');
@@ -107,7 +115,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     const pagesMenuTitleInput = editorContainerWrapper.querySelector('.pages-menu-title-input');
     const pagesMenuDropdown = editorContainerWrapper.querySelector('.pages-menu-dropdown');
     const pagesCloseButton = editorContainerWrapper.querySelector('.pages-close-btn');
-
     const pagesPrevCell = pagesPrevButton.parentElement;
     const pagesNextCell = pagesNextButton.parentElement;
     const pagesTitleCell = pagesMenuTitleInput.parentElement;
@@ -129,7 +136,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     // --- INTERCEPT AND WRAP addEventListener/removeEventListener ---
     const originalAddEventListener = editorContainerWrapper.addEventListener;
     const originalRemoveEventListener = editorContainerWrapper.removeEventListener;
-
     const eventListenerCount = {
         run: 0,
         save: 0,
@@ -142,15 +148,14 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             save: saveButton.parentElement,
             close: closeButton.parentElement
         }[type];
-
         if (button) {
             button.style.display = (eventListenerCount[type] > 0) ? 'table-cell' : 'none';
         }
     };
-    
+
     editorContainerWrapper.__addEventListener = originalAddEventListener.bind(editorContainerWrapper);
     editorContainerWrapper.__removeEventListener = originalRemoveEventListener.bind(editorContainerWrapper);
-    
+
     editorContainerWrapper.addEventListener = function(type, listener, options) {
         if (eventListenerCount.hasOwnProperty(type)) {
             eventListenerCount[type]++;
@@ -167,7 +172,7 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
         this.__removeEventListener(type, listener, options);
     };
     // --- END INTERCEPT ---
-    
+
     // Set initial button visibility based on original attributes
     if (originalOnRunAttribute) {
         eventListenerCount.run++;
@@ -181,7 +186,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     updateButtonVisibility('run');
     updateButtonVisibility('save');
     updateButtonVisibility('close');
-
 
     // --- Emulate 'value', 'oninput', 'onchange', 'onsave', 'onclose', 'onrun', 'values', and 'valuesIndex' properties ---
     Object.defineProperty(editorContainerWrapper, 'value', {
@@ -201,7 +205,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             setCaretPosition(contentDiv, lines.length + 1, lastLineLength * TAB_SPACES);
             scrollCaretIntoView(contentDivScroller);
             pushToHistory(true);
-			
         },
         configurable: true
     });
@@ -211,7 +214,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             return pages.map(page => ({ title: page.title, content: page.content }));
         },
         set(newValues) {
-			
             if (Array.isArray(newValues)) {
                 // Map the new values to page objects, and importantly, reset history
                 pages = newValues.map(page => ({
@@ -221,28 +223,22 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                     historyPointer: -1,
                     redoStack: []
                 }));
-
                 // Reset the current page index to the first page (0)
                 const oldPageIndex = currentPageIndex;
                 currentPageIndex = 0;
-
                 // Update the UI with the first page's content and title
                 const firstPage = pages[currentPageIndex];
                 contentDiv.textContent = firstPage.content;
                 titleTextSpan.textContent = firstPage.title;
                 pagesMenuTitleInput.value = firstPage.title;
-
                 // Initialize history for the new first page
                 pushToHistory(true);
-				
-
                 // Update UI elements that depend on the pages array and current page
                 updatePageMenuDropdown();
                 updateLineNumbers();
                 updateUndoRedoButtons();
                 setCaretPosition(contentDiv, 1, 1);
                 scrollCaretIntoView(contentDivScroller);
-                
                 // Dispatch pagechange event if the pages array changed and the index implicitly reset
                 if (oldPageIndex !== currentPageIndex) {
                     const detail = {
@@ -259,7 +255,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                     }
                     editorContainerWrapper.dispatchEvent(new CustomEvent('pagechange', { detail: detail, bubbles: true, composed: true }));
                 }
-
             } else {
                 console.warn("Attempted to set 'values' to a non-array value:", newValues);
             }
@@ -353,7 +348,7 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
         },
         configurable: true
     });
-    
+
     // NEW: onpagechange property definition
     Object.defineProperty(editorContainerWrapper, 'onpagechange', {
         get() { return _onPageChangeHandler; },
@@ -366,7 +361,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
         },
         configurable: true
     });
-
 
     // --- Helper Functions for Editor Instance ---
     const updateLineNumbers = () => {
@@ -381,7 +375,7 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     const updateUndoRedoButtons = () => {
         const currentPage = pages[currentPageIndex];
         //undoButton.disabled = currentPage.historyPointer <= 0;
-		undoButton.disabled = currentPage.history.length === 0;
+        undoButton.disabled = currentPage.history.length === 0;
         redoButton.disabled = currentPage.redoStack.length === 0;
     };
 
@@ -392,41 +386,32 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     // VITAL CHANGE IS HERE
     const switchPage = (index) => {
         if (index < 0 || index >= pages.length) return;
-
         const oldPageIndex = currentPageIndex;
         const isPageChanging = index !== oldPageIndex;
-        
         // 1. Save the content of the currently active page (before the switch)
         pages[oldPageIndex].content = contentDiv.textContent;
-
         // 2. Switch the index
         currentPageIndex = index;
         const newPage = pages[currentPageIndex];
-
         // 3. Restore the new page's content, history pointer, and redo stack
         const stateToRestore = newPage.history[newPage.historyPointer] || {
             content: newPage.content,
             caret: getCaretPosition(contentDivScroller) // Use current caret position as fallback
         };
-        
         contentDiv.textContent = stateToRestore.content;
         titleTextSpan.textContent = newPage.title;
         pagesMenuTitleInput.value = newPage.title;
-
         // 4. If the new page has no history, initialize it
         //if (newPage.history.length === 0) {
-            //(true);
+        //(true);
         //}
-
         // 5. Update secondary UI elements
         updateLineNumbers();
         updateUndoRedoButtons();
         updatePageMenuDropdown();
-        
         // 6. Apply caret position and scroll
         setCaretPosition(contentDiv, stateToRestore.caret.line, stateToRestore.caret.column);
         scrollCaretIntoView(contentDivScroller);
-        
         // 7. Dispatch 'pagechange' event ONLY if the index actually changed
         if (isPageChanging) {
             const detail = {
@@ -434,7 +419,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                 title: newPage.title,
                 content: newPage.content
             };
-            
             // 1. Programmatic Handler
             if (_onPageChangeHandler) {
                 try {
@@ -443,7 +427,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                     console.error("Error executing programmatic onpagechange handler:", err);
                 }
             }
-            
             // 2. Custom Event Dispatch
             editorContainerWrapper.dispatchEvent(new CustomEvent('pagechange', {
                 detail: detail,
@@ -452,18 +435,16 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             }));
         }
     };
-	
-	var oncurrentState;
+
+    var oncurrentState;
     const pushToHistory = (force = false) => {
         const currentPage = pages[currentPageIndex];
         const currentState = {
             content: contentDiv.textContent,
             caret: getCaretPosition(contentDiv)
         };
-		
         // Check if the content has actually changed since the last history state
-        
-		if (currentPage.history.length > 0) {
+        if (currentPage.history.length > 0) {
             const lastState = currentPage.history[currentPage.history.length-1];
             if (lastState.content === currentState.content &&
                 lastState.caret.line === currentState.caret.line &&
@@ -471,8 +452,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                 return;
             }
         }
-		
-		
         if (historyTimeout) {
             clearTimeout(historyTimeout);
         }
@@ -481,13 +460,13 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             currentPage.history.push(currentState);
             updateUndoRedoButtons();
         } else {
-			if(oncurrentState==undefined) {
-				oncurrentState=currentState;
-			}
+            if(oncurrentState==undefined) {
+                oncurrentState=currentState;
+            }
             historyTimeout = setTimeout(() => {
                 currentPage.redoStack = [];
                 currentPage.history.push(oncurrentState);
-				oncurrentState=undefined;
+                oncurrentState=undefined;
                 updateUndoRedoButtons();
             }, HISTORY_DEBOUNCE_TIME);
         }
@@ -503,15 +482,13 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
 
     const undo = () => {
         const currentPage = pages[currentPageIndex];
-        
-		if (currentPage.history.length > 0) {
-			const stateToApply = currentPage.history.pop();
-			
+        if (currentPage.history.length > 0) {
+            const stateToApply = currentPage.history.pop();
             currentPage.redoStack.push({
                 content: contentDiv.textContent,
                 caret: getCaretPosition(contentDiv)
             });
-			applyHistoryState(stateToApply);
+            applyHistoryState(stateToApply);
         }
     };
 
@@ -519,12 +496,10 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
         const currentPage = pages[currentPageIndex];
         if (currentPage.redoStack.length > 0) {
             const stateToApply = currentPage.redoStack.pop();
-			
             currentPage.history.push({
                 content: contentDiv.textContent,
                 caret: getCaretPosition(contentDiv)
             });
-            
             applyHistoryState(stateToApply);
         }
     };
@@ -536,7 +511,7 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
         selection.removeAllRanges();
         selection.addRange(range);
     };
-    
+
     // --- NEW: Bracket Selector Logic ---
     const BRACKET_PAIRS = {
         '{': '}',
@@ -584,25 +559,21 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
         const isOpening = ['{', '[', '(', '<'].includes(targetBracket);
         const searchDirection = isOpening ? 1 : -1;
         let currentCount = 1;
-
         let currentIndex = startCharIndex + searchDirection;
 
         // 2. Search for the matching bracket
         while (currentIndex >= 0 && currentIndex < content.length) {
             const currentChar = content[currentIndex];
-
             if (currentChar === targetBracket) {
                 currentCount++;
             } else if (currentChar === matchingBracket) {
                 currentCount--;
             }
-
             if (currentCount === 0) {
                 // Found the match!
                 endCharIndex = currentIndex;
                 break;
             }
-
             currentIndex += searchDirection;
         }
 
@@ -616,7 +587,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             setCaretPosition(contentDiv, null, null, selectionStart);
             const selection = window.getSelection();
             if (!selection.rangeCount) return;
-            
             const range = selection.getRangeAt(0);
 
             // Find the end node/offset to set the selection end
@@ -624,7 +594,7 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             let endNode = contentDiv;
             let endOffset = 0;
             let currentNode = contentDiv.firstChild;
-            
+
             // Handle case for empty contentDiv (shouldn't happen here but safe)
             if (!currentNode && selectionEnd === 0) {
                 range.setEnd(contentDiv, 0);
@@ -640,21 +610,19 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                     }
                     charsCounted += nodeLength;
                 } else if (currentNode.nodeType === Node.ELEMENT_NODE) {
-                     // Non-text nodes should be handled if present, but typically contenteditable
-                     // uses text nodes for code content.
-                     charsCounted += (currentNode.textContent ? currentNode.textContent.length : 0);
+                    // Non-text nodes should be handled if present, but typically contenteditable
+                    // uses text nodes for code content.
+                    charsCounted += (currentNode.textContent ? currentNode.textContent.length : 0);
                 }
-                
                 // If selectionEnd is exactly the length of all content, the loop might finish without a break.
                 if (selectionEnd === content.length && !currentNode.nextSibling) {
                     // Fallback to setting end at the end of the last node/container.
                     endNode = contentDiv.lastChild || contentDiv;
                     endOffset = endNode.nodeType === Node.TEXT_NODE ? endNode.length : (endNode.childNodes.length || 0);
                 }
-                
                 currentNode = currentNode.nextSibling;
             }
-            
+
             if (endNode) {
                 // Ensure endOffset doesn't exceed the node's length/child count
                 const maxOffset = endNode.nodeType === Node.TEXT_NODE ? endNode.length : endNode.childNodes.length;
@@ -667,6 +635,110 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     };
     // --- END NEW BRACKET SELECTOR LOGIC ---
 
+    // --- Clipboard Menu Logic ---
+    const toggleClipboardMenu = () => {
+        if (clipboardMenu.style.display === 'flex') {
+            clipboardMenu.style.display = 'none';
+            return;
+        }
+        
+        // Position menu below the clipboard button
+        const buttonRect = clipboardButton.getBoundingClientRect();
+        const containerRect = editorContainerWrapper.getBoundingClientRect();
+        
+        const top = buttonRect.bottom - containerRect.top + 2; // 2px gap
+        const left = buttonRect.left - containerRect.left;
+        
+        clipboardMenu.style.top = `${top}px`;
+        clipboardMenu.style.left = `${left}px`;
+        clipboardMenu.style.display = 'flex';
+        
+        // Close menu when clicking outside
+        setTimeout(() => {
+            const closeHandler = (e) => {
+                if (!clipboardMenu.contains(e.target) && e.target !== clipboardButton) {
+                    clipboardMenu.style.display = 'none';
+                    document.removeEventListener('click', closeHandler);
+                }
+            };
+            document.addEventListener('click', closeHandler);
+        }, 0);
+    };
+
+    const clipboardCut = () => {
+        const selection = window.getSelection();
+        if (selection.rangeCount === 0) return;
+        
+        const range = selection.getRangeAt(0);
+        const selectedText = range.toString();
+        
+        if (selectedText) {
+            copyToClipboard(selectedText);
+            range.deleteContents();
+            contentDiv.dispatchEvent(new Event('input', { bubbles: true }));
+            pushToHistory();
+        }
+        clipboardMenu.style.display = 'none';
+    };
+
+    const clipboardCopy = () => {
+        const selection = window.getSelection();
+        if (selection.rangeCount === 0) return;
+        
+        const range = selection.getRangeAt(0);
+        const selectedText = range.toString();
+        
+        if (selectedText) {
+            copyToClipboard(selectedText);
+        }
+        clipboardMenu.style.display = 'none';
+    };
+
+    const clipboardPaste = async () => {
+        const text = await getFromClipboard();
+        if (!text) return;
+        
+        const selection = window.getSelection();
+        if (!selection.rangeCount) return;
+        
+        const range = selection.getRangeAt(0);
+        range.deleteContents();
+        
+        const textNode = document.createTextNode(text);
+        range.insertNode(textNode);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+        
+        selection.removeAllRanges();
+        selection.addRange(range);
+        
+        contentDiv.dispatchEvent(new Event('input', { bubbles: true }));
+        pushToHistory();
+        clipboardMenu.style.display = 'none';
+    };
+
+    const clipboardCopyAll = () => {
+        copyToClipboard(contentDiv.textContent);
+        clipboardMenu.style.display = 'none';
+    };
+
+    const clipboardReplaceAll = async () => {
+        const text = await getFromClipboard();
+        if (!text) return;
+        
+        // Save current state to history before making the change
+        pushToHistory(true);
+        
+        // Replace content
+        contentDiv.textContent = text;
+        updateLineNumbers();
+        setCaretPosition(contentDiv, 1, 1);
+        scrollCaretIntoView(contentDivScroller);
+        
+        // The 'input' event will be triggered automatically and handle the rest
+        clipboardMenu.style.display = 'none';
+    };
+    // --- END Clipboard Menu Logic ---
 
     const showGoToLineDialog = () => {
         const currentLine = getCaretPosition(contentDiv).line;
@@ -697,9 +769,8 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     const toggleMenu = (menuName) => {
         // Find the index of the selectBracketButton's parent cell in the button array for correct slicing
         const allButtonCells = Array.from(menuBar.querySelectorAll('td:not(.code-editor-title-bar)'));
-        
         // Define all main menu buttons (including the new one)
-        const mainMenuButtons = [undoButton.parentElement, redoButton.parentElement, selectAllButton.parentElement, selectBracketButton.parentElement, goToLineButton.parentElement, findButton.parentElement, pagesButton.parentElement, runButton.parentElement, saveButton.parentElement, closeButton.parentElement];
+        const mainMenuButtons = [undoButton.parentElement, redoButton.parentElement, selectAllButton.parentElement, selectBracketButton.parentElement, clipboardButton.parentElement, goToLineButton.parentElement, findButton.parentElement, pagesButton.parentElement, runButton.parentElement, saveButton.parentElement, closeButton.parentElement];
         const findMenuButtons = [findInputCell, prevFindCell, nextFindCell, findCloseCell];
         const pagesMenuButtons = [pagesPrevCell, pagesTitleCell, pagesDropdownCell, pagesNextCell, pagesCloseCell];
 
@@ -783,7 +854,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     };
 
     // --- Event Listeners ---
-    
     updateUndoRedoButtons();
     updatePageMenuDropdown();
     pagesMenuTitleInput.value = pages[currentPageIndex].title;
@@ -793,6 +863,12 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     redoButton.addEventListener('click', redo);
     selectAllButton.addEventListener('click', selectAll);
     selectBracketButton.addEventListener('click', selectBracketContent); // <--- NEW ATTACHMENT
+    clipboardButton.addEventListener('click', toggleClipboardMenu);
+    clipboardCutButton.addEventListener('click', clipboardCut);
+    clipboardCopyButton.addEventListener('click', clipboardCopy);
+    clipboardPasteButton.addEventListener('click', clipboardPaste);
+    clipboardCopyAllButton.addEventListener('click', clipboardCopyAll);
+    clipboardReplaceAllButton.addEventListener('click', clipboardReplaceAll);
     goToLineButton.addEventListener('click', showGoToLineDialog);
     goToLineOkButton.addEventListener('click', goToLine);
     goToLineCancelButton.addEventListener('click', hideGoToLineDialog);
@@ -800,16 +876,13 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
     findCloseButton.addEventListener('click', () => toggleMenu('main'));
     nextFindButton.addEventListener('click', findNext);
     prevFindButton.addEventListener('click', findPrevious);
-
     pagesButton.addEventListener('click', () => toggleMenu('pages'));
     pagesCloseButton.addEventListener('click', () => toggleMenu('main'));
-
     pagesPrevButton.addEventListener('click', () => {
         if (currentPageIndex > 0) {
             switchPage(currentPageIndex - 1);
         }
     });
-
     pagesNextButton.addEventListener('click', () => {
         if (currentPageIndex < pages.length - 1) {
             switchPage(currentPageIndex + 1);
@@ -821,14 +894,12 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             switchPage(pages.length - 1);
         }
     });
-
     pagesMenuDropdown.addEventListener('change', (e) => switchPage(parseInt(e.target.value, 10)));
     pagesMenuTitleInput.addEventListener('input', (e) => {
         pages[currentPageIndex].title = e.target.value;
         titleTextSpan.textContent = e.target.value;
         updatePageMenuDropdown();
     });
-
     saveButton.addEventListener('click', (e) => {
         if (_onSaveHandler) {
             try {
@@ -844,7 +915,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             composed: true
         }));
     });
-
     runButton.addEventListener('click', (e) => {
         if (_onRunHandler) {
             try {
@@ -860,7 +930,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             composed: true
         }));
     });
-
     closeButton.addEventListener('click', (e) => {
         if (_onCloseHandler) {
             try {
@@ -876,7 +945,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             composed: true
         }));
     });
-
     goToLineInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -887,7 +955,6 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             contentDiv.focus();
         }
     });
-
     findInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -897,16 +964,13 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             toggleMenu('main');
         }
     });
-
     contentDivScroller.addEventListener('scroll', () => {
         lineNumbersDiv.scrollTop = contentDivScroller.scrollTop;
     });
-
     contentDiv.addEventListener('input', (e) => {
         pages[currentPageIndex].content = contentDiv.textContent;
         updateLineNumbers();
         scrollCaretIntoView(contentDivScroller);
-        
         if (e.inputType === 'insertText') {
             lastTypedChar = e.data;
         } else {
@@ -926,10 +990,8 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             composed: true
         }));
     });
-	
     contentDiv.addEventListener('blur', () => {
         pages[currentPageIndex].content = contentDiv.textContent;
-        
         if (_onChangeHandler) {
             try {
                 _onChangeHandler.call(editorContainerWrapper, editorContainerWrapper.value);
@@ -944,68 +1006,49 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             composed: true
         }));
     });
-	
-	contentDiv.addEventListener('click', (e) => {
-		secLastTypedChar=lastTypedChar='';
-	});
-	
-	contentDiv.addEventListener('paste', function(event) {
-		pushToHistory();
-		
-      // 1. Prevent the default paste behavior
-      event.preventDefault();
-
-      // 2. Get the plain text from the clipboard
-      // event.clipboardData is a DataTransfer object
-      const plainText = event.clipboardData.getData('text/plain');
-
-      // 3. Insert the plain text into the document
-      
-      // For modern browsers: Use the standard document.execCommand
-      if (document.execCommand('insertText', false, plainText)) {
-        // execCommand succeeded (most modern browsers)
-        return;
-      }
-      
-      // Fallback for older browsers or environments where execCommand is restricted:
-      try {
-        // Use the Selection API to get the current selection/cursor position
-        const selection = window.getSelection();
-        if (!selection.rangeCount) return;
-        
-        // Delete any existing selected content
-        selection.deleteFromDocument();
-
-        // Create a text node with the plain text
-        const textNode = document.createTextNode(plainText);
-        
-        // Get the current range (cursor/selection position)
-        const range = selection.getRangeAt(0);
-        
-        // Insert the text node at the range's start
-        range.insertNode(textNode);
-        
-        // Move the cursor after the newly inserted text
-        range.setStartAfter(textNode);
-        range.collapse(true);
-        selection.removeAllRanges();
-        selection.addRange(range);
-        
-      } catch (error) {
-        // A final, less ideal fallback for very restrictive environments
-        PrintError("Manual text insertion failed. Using contenteditable's textContent method (might lose position):", error);
-        document.execCommand('insertText', false, plainText);
-      }
+    contentDiv.addEventListener('click', (e) => {
+        secLastTypedChar=lastTypedChar='';
     });
-	
-	
-	
-	
-
+    contentDiv.addEventListener('paste', function(event) {
+        pushToHistory();
+        // 1. Prevent the default paste behavior
+        event.preventDefault();
+        // 2. Get the plain text from the clipboard
+        // event.clipboardData is a DataTransfer object
+        const plainText = event.clipboardData.getData('text/plain');
+        // 3. Insert the plain text into the document
+        // For modern browsers: Use the standard document.execCommand
+        if (document.execCommand('insertText', false, plainText)) {
+            // execCommand succeeded (most modern browsers)
+            return;
+        }
+        // Fallback for older browsers or environments where execCommand is restricted:
+        try {
+            // Use the Selection API to get the current selection/cursor position
+            const selection = window.getSelection();
+            if (!selection.rangeCount) return;
+            // Delete any existing selected content
+            selection.deleteFromDocument();
+            // Create a text node with the plain text
+            const textNode = document.createTextNode(plainText);
+            // Get the current range (cursor/selection position)
+            const range = selection.getRangeAt(0);
+            // Insert the text node at the range's start
+            range.insertNode(textNode);
+            // Move the cursor after the newly inserted text
+            range.setStartAfter(textNode);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        } catch (error) {
+            // A final, less ideal fallback for very restrictive environments
+            PrintError("Manual text insertion failed. Using contenteditable's textContent method (might lose position):", error);
+            document.execCommand('insertText', false, plainText);
+        }
+    });
     contentDiv.addEventListener('keydown', (e) => {
-        
-		pushToHistory();
-		if (e.key === 'Tab') {
+        pushToHistory();
+        if (e.key === 'Tab') {
             e.preventDefault();
             const selection = window.getSelection();
             if (!selection.rangeCount) return;
@@ -1013,17 +1056,14 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             range.insertNode(document.createTextNode('\t'));
             range.collapse(false);
             scrollCaretIntoView(contentDivScroller);
-			secLastTypedChar=lastTypedChar;
+            secLastTypedChar=lastTypedChar;
             lastTypedChar = '\t';
-            
         } else if (e.key === 'Enter') {
             e.preventDefault();
             const originalCaret = getCaretPosition(contentDiv);
             const currentText = contentDiv.textContent;
             let lines = currentText.split('\n');
             const targetLineIndex = originalCaret.line - 1;
-
-			
             const currentLineContent = lines[targetLineIndex] || '';
             let charIndexInLine = 0;
             let visualColCounter = 0;
@@ -1041,49 +1081,35 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             }
             const contentBeforeCaretInLine = currentLineContent.substring(0, charIndexInLine);
             const contentAfterCaretInLine = currentLineContent.substring(charIndexInLine);
-            
-			
-			
-			
-			let calculatedIndentLevel = 0;
-			//*/
+            let calculatedIndentLevel = 0;
+            //*/
             const leadingTabsMatch = contentBeforeCaretInLine.match(/^\t*/);
-            
-			const leadingTabs = leadingTabsMatch ? leadingTabsMatch[0].length : 0;
+            const leadingTabs = leadingTabsMatch ? leadingTabsMatch[0].length : 0;
             calculatedIndentLevel = leadingTabs;
-			
-			//PrintLog("leadingTabs:"+leadingTabs)
-			
+            //PrintLog("leadingTabs:"+leadingTabs)
             const bracketOpenings = (contentBeforeCaretInLine.match(/[{[(]/g) || []).length;
             const bracketClosings = (contentBeforeCaretInLine.match(/[}\])]/g) || []).length;
-			//PrintLog("secLastTypedChar:"+secLastTypedChar)
-			if ((['}', ']', ')'].includes(lastTypedChar)
-				|| ['}', ']', ')'].includes(secLastTypedChar)
-			
-				|| ['{', '[', '('].includes(contentBeforeCaretInLine[contentBeforeCaretInLine.length-1]) )
-				)
-				//&& targetLineIndex >= 0) 
-			{
-				calculatedIndentLevel += (bracketOpenings - bracketClosings);
-			}
-            
-			
-			
-			//PrintLog("calculatedIndentLevel:"+calculatedIndentLevel);
-			const trimmedContentAfterCaret = contentAfterCaretInLine.trim();
+            //PrintLog("secLastTypedChar:"+secLastTypedChar)
+            if ((['}', ']', ')'].includes(lastTypedChar)
+            || ['}', ']', ')'].includes(secLastTypedChar)
+            || ['{', '[', '('].includes(contentBeforeCaretInLine[contentBeforeCaretInLine.length-1]) )
+            )
+            //&& targetLineIndex >= 0)
+            {
+                calculatedIndentLevel += (bracketOpenings - bracketClosings);
+            }
+            //PrintLog("calculatedIndentLevel:"+calculatedIndentLevel);
+            const trimmedContentAfterCaret = contentAfterCaretInLine.trim();
             if (trimmedContentAfterCaret.length > 0 && ['}', ']', ')'].includes(trimmedContentAfterCaret.charAt(0))) {
                 calculatedIndentLevel = Math.max(0, calculatedIndentLevel - 1);
             }
-			
             const newIndent = '\t'.repeat(Math.max(0, calculatedIndentLevel));
             lines[targetLineIndex] = contentBeforeCaretInLine;
             lines.splice(originalCaret.line, 0, newIndent + contentAfterCaretInLine);
             //*/
-			
-			
-			let shouldDeindentClosingBracket = false;
+            let shouldDeindentClosingBracket = false;
             /*
-			if ((['}', ']', ')'].includes(lastTypedChar) ||  ['}', ']', ')'].includes(secLastTypedChar)) && targetLineIndex >= 0) {
+            if ((['}', ']', ')'].includes(lastTypedChar) ||  ['}', ']', ')'].includes(secLastTypedChar)) && targetLineIndex >= 0) {
                 const lineContentWhereBracketWasTyped = lines[targetLineIndex];
                 const trimmedLine = lineContentWhereBracketWasTyped.trim()[0];
                 let hasOpeningCounterpart = false;
@@ -1098,47 +1124,38 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
                         hasOpeningCounterpart = lineContentWhereBracketWasTyped.includes('(');
                         break;
                 }
-				
-				PrintLog("trimmedLine:"+trimmedLine);
-				PrintLog("hasOpeningCounterpart"+hasOpeningCounterpart)
-				
+                PrintLog("trimmedLine:"+trimmedLine);
+                PrintLog("hasOpeningCounterpart"+hasOpeningCounterpart)
                 if (trimmedLine === lastTypedChar || trimmedLine === secLastTypedChar ||
-                    (!hasOpeningCounterpart && (lineContentWhereBracketWasTyped.startsWith(lastTypedChar))
+                (!hasOpeningCounterpart && (lineContentWhereBracketWasTyped.startsWith(lastTypedChar))
                 ) {
-					
-					
                     shouldDeindentClosingBracket = true;
                 }
-				shouldDeindentClosingBracket = true;
+                shouldDeindentClosingBracket = true;
             }
-			//*/
-			if ((['}', ']', ')'].includes(lastTypedChar) 
-			||  ['}', ']', ')'].includes(secLastTypedChar)) 
-			&& (bracketClosings - bracketOpenings) >0
-			&& targetLineIndex >= 0) {
-				shouldDeindentClosingBracket = true;
-			}
-			
+            //*/
+            if ((['}', ']', ')'].includes(lastTypedChar)
+            ||  ['}', ']', ')'].includes(secLastTypedChar))
+            && (bracketClosings - bracketOpenings) >0
+            && targetLineIndex >= 0) {
+                shouldDeindentClosingBracket = true;
+            }
             if (shouldDeindentClosingBracket && lines[targetLineIndex] && lines[targetLineIndex].startsWith('\t')) {
                 lines[targetLineIndex] = lines[targetLineIndex].substring(1);
             }
-			//*/
-			
-			
-			contentDiv.textContent = lines.join('\n');
-            
-			const newCaretLine = originalCaret.line + 1;
+            //*/
+            contentDiv.textContent = lines.join('\n');
+            const newCaretLine = originalCaret.line + 1;
             const newCaretColumn = newIndent.length * TAB_SPACES;
             setCaretPosition(contentDiv, newCaretLine, newCaretColumn);
             scrollCaretIntoView(contentDivScroller);
             updateLineNumbers();
-			secLastTypedChar=lastTypedChar;
+            secLastTypedChar=lastTypedChar;
             lastTypedChar = '\n';
             contentDiv.dispatchEvent(new Event('input', { bubbles: true }));
-            
         } else if (['}', ']', ')'].includes(e.key)) {
             secLastTypedChar=lastTypedChar;
-			lastTypedChar = e.key;
+            lastTypedChar = e.key;
         } else if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
             e.preventDefault();
             toggleMenu('find');
@@ -1149,24 +1166,19 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             e.preventDefault();
             findPrevious();
         } else {
-			secLastTypedChar=lastTypedChar;
+            secLastTypedChar=lastTypedChar;
             lastTypedChar = '';
         }
     });
-	
-	beautifyButton.addEventListener('click', () => {
-		
-		const originalScrollTop = contentDivScroller.scrollTop;
-		const originalScrollLeft = contentDivScroller.scrollLeft;
-
-		
-		
+    beautifyButton.addEventListener('click', () => {
+        const originalScrollTop = contentDivScroller.scrollTop;
+        const originalScrollLeft = contentDivScroller.scrollLeft;
         const lines = contentDiv.textContent.split('\n');
         let beautifiedLines = [];
         let currentIndentLevel = 0;
-		//skip inside of strings
-		var isAtStr= false;
-		var atStrChar;
+        //skip inside of strings
+        var isAtStr= false;
+        var atStrChar;
         var isAtMultiComment=false;
         lines.forEach(line => {
             const trimmedLine = line.trim();
@@ -1176,95 +1188,79 @@ function setupCodeEditorInstance(initialContent, originalElement = null) {
             }
             // Check for closing brackets at the start of the line, which should de-indent
             // skip because tab accounted for closing bracket.
-			var skipBracket=0;
-			if (!isAtStr&&!isAtMultiComment&&trimmedLine.length > 0 && (trimmedLine.startsWith('}') || trimmedLine.startsWith(']') || trimmedLine.startsWith(')'))) {
+            var skipBracket=0;
+            if (!isAtStr&&!isAtMultiComment&&trimmedLine.length > 0 && (trimmedLine.startsWith('}') || trimmedLine.startsWith(']') || trimmedLine.startsWith(')'))) {
                 currentIndentLevel = Math.max(0, currentIndentLevel - 1);
-				skipBracket=1;
+                skipBracket=1;
             }
-            
-            
-			if(isAtMultiComment)
-			{
-				beautifiedLines.push(line);
-			}
-			else
-			{
-				const indent = '\t'.repeat(currentIndentLevel);
-				beautifiedLines.push(indent + trimmedLine);
-			}
-
+            if(isAtMultiComment)
+            {
+                beautifiedLines.push(line);
+            }
+            else
+            {
+                const indent = '\t'.repeat(currentIndentLevel);
+                beautifiedLines.push(indent + trimmedLine);
+            }
             var strLen= trimmedLine.length;
-			
-			
-			for(var i = skipBracket; i < strLen;i++)
-			{
-				var c=trimmedLine[i];
-				if(isAtStr)
-				{
-					// skip charactures and escaped string charactures.
-					//implement here.
-					//check ending string characture get out of isAtStr
+            for(var i = skipBracket; i < strLen;i++)
+            {
+                var c=trimmedLine[i];
+                if(isAtStr)
+                {
+                    // skip charactures and escaped string charactures.
+                    //implement here.
+                    //check ending string characture get out of isAtStr
                     if (c === atStrChar && (i === 0 || trimmedLine[i - 1] !== '\\')) {
                         isAtStr = false;
                     }
-				}
-				else if(isAtMultiComment)
-				{
-					if(c=='*'&&i+1<strLen&&trimmedLine[i+1]=='/')
-					{
-						isAtMultiComment=false;
-						i++;
-					}
-				}
-				else
-				{
-					// count brackets incountered
-					if(c=="'"||c=='"'||c=="`")
-					{
-						isAtStr=true;
-						atStrChar=c;
-					}
-					else if(c=='/'&&i+1<strLen&&trimmedLine[i+1]=='/')
-					{
-						// skip rest of line.
-						break;
-					}
-					else if(c=='/'&&i+1<strLen&&trimmedLine[i+1]=='*')
-					{
-						isAtMultiComment=true;
-						i++;
-					}
-					else if(c=='{' || c=='[' || c=='(')
-					{
-						currentIndentLevel++;
-					}
-					else if(c=='}' || c==']' || c==')')
-					{
-						currentIndentLevel = Math.max(0, currentIndentLevel-1);
-					}
-				}
-				
-			}
-            
-            
-            
+                }
+                else if(isAtMultiComment)
+                {
+                    if(c=='*'&&i+1<strLen&&trimmedLine[i+1]=='/')
+                    {
+                        isAtMultiComment=false;
+                        i++;
+                    }
+                }
+                else
+                {
+                    // count brackets incountered
+                    if(c=="'"||c=='"'||c=="`")
+                    {
+                        isAtStr=true;
+                        atStrChar=c;
+                    }
+                    else if(c=='/'&&i+1<strLen&&trimmedLine[i+1]=='/')
+                    {
+                        // skip rest of line.
+                        break;
+                    }
+                    else if(c=='/'&&i+1<strLen&&trimmedLine[i+1]=='*')
+                    {
+                        isAtMultiComment=true;
+                        i++;
+                    }
+                    else if(c=='{' || c=='[' || c=='(')
+                    {
+                        currentIndentLevel++;
+                    }
+                    else if(c=='}' || c==']' || c==')')
+                    {
+                        currentIndentLevel = Math.max(0, currentIndentLevel-1);
+                    }
+                }
+            }
             currentIndentLevel = Math.max(0, currentIndentLevel);
-			
-
         });
-		
-		
         const originalCaretPos = getCaretPosition(contentDiv);
         contentDiv.textContent = beautifiedLines.join('\n');
         updateLineNumbers();
         setCaretPosition(contentDiv, originalCaretPos.line, originalCaretPos.column);
         scrollCaretIntoView(contentDivScroller);
         contentDiv.dispatchEvent(new Event('input', { bubbles: true }));
-		
-		contentDivScroller.scrollTop = originalScrollTop;
-		contentDivScroller.scrollLeft = originalScrollLeft;
-
-		
+        contentDivScroller.scrollTop = originalScrollTop;
+        contentDivScroller.scrollLeft = originalScrollLeft;
     });
 
     const resizeObserver = new ResizeObserver(entries => {
@@ -1288,7 +1284,7 @@ export function createTexCode(initialContent = '') {
 
 // --- DOM Observation for <textcode> tags ---
 /**
- * Observes the DOM for `<textcode>` elements, converts them into
+ * Observes the DOM for `<textcode> elements, converts them into
  * enhanced code editors, and handles dynamically added elements.
  */
 function observeTextcodeElements() {
@@ -1303,7 +1299,6 @@ function observeTextcodeElements() {
                 initialContent = textcodeElement.textContent.trim();
             }
         }
-
         const parentContainer = textcodeElement.parentNode;
         if (parentContainer) {
             const editorDom = setupCodeEditorInstance(initialContent, textcodeElement);

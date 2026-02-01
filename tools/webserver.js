@@ -719,7 +719,7 @@ function webHandler(req, res) {
 		return;
 		case "cp":
 		if (req.method === 'POST' || req.method === 'PUT') {
-		handleCopy(res, es, req.headers['x-src'], req.headers['x-dst']);
+		handleCopy(res, req.headers['x-src'], req.headers['x-dst']);
 		} else {
 		sendPlainTextResponse(res, 'COPY requires POST or PUT method.', 405);
 		}
